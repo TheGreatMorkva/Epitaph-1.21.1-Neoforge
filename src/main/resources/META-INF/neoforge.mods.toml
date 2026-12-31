@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="epitaph"
+version="${file.jarVersion}"
+displayName="Epitaph"
+authors="Paulem79, NeoForge port"
+description="Every minute, an iteration of you appears and replays everything you did."
+
+[[dependencies.epitaph]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.epitaph]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1,1.21.2)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.epitaph]]
+modId="voicechat"
+type="optional"
+versionRange="*"
+ordering="AFTER"
+side="BOTH"
