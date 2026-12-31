@@ -36,7 +36,22 @@ neoForge {
 
 repositories {
     mavenCentral()
-    maven { url = 'https://maven.maxhenkel.de/repository/public' }
+
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter {
+            includeGroup 'maven.modrinth'
+        }
+    }
+}
+
+dependencies {
+    compileOnly 'maven.modrinth:simple-voice-chat:neoforge-1.21.1-2.6.28'
 }
 
 dependencies {

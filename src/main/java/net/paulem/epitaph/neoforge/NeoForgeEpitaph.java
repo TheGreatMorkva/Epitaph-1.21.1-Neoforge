@@ -8,7 +8,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
@@ -27,6 +26,7 @@ import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
@@ -56,13 +56,14 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     private final LoggerWrapper loggerWrapper = new NeoForgeLoggerWrapper(LOGGER);
 
-    private TimeLoopScheduler<ServerPlayer, ArmorStand> scheduler;
+    private TimeLoopScheduler<ServerPlayer, ServerPlayer> scheduler;
     private NeoForgeLoopContext context;
 
     public NeoForgeEpitaph(IEventBus modBus, ModContainer container) {
         NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         NeoForge.EVENT_BUS.addListener(this::onServerStopping);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onBlockBreak);
         NeoForge.EVENT_BUS.addListener(this::onRightClickBlock);
@@ -102,7 +103,13 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
         }
     }
 
-    private Recorder<ServerPlayer, ArmorStand> recorder() {
+    private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (context != null && event.getEntity() instanceof ServerPlayer player) {
+            context.syncEchoesTo(player);
+        }
+    }
+
+    private Recorder<ServerPlayer, ServerPlayer> recorder() {
         return scheduler == null ? null : scheduler.recorder();
     }
 
@@ -133,7 +140,7 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
 
     private void onBlockBreak(BlockEvent.BreakEvent event) {
         if (!(event.getPlayer() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder == null) return;
         var blockPos = NeoForgeLoopContext.fromMc(level, event.getPos());
         Object before = context.snapshotBlock(blockPos);
@@ -146,7 +153,7 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
 
     private void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder == null) return;
         var watched = new ArrayList<>(NeoForgeLoopContext.fromMc(level, event.getPos()).around());
         watched.addAll(NeoForgeLoopContext.fromMc(level, event.getPos().relative(event.getFace())).around());
@@ -155,7 +162,7 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
 
     private void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
         if (!(event.getEntity() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder == null) return;
         HitResult hit = player.pick(5.0, 0f, true);
         if (hit instanceof BlockHitResult blockHit) {
@@ -166,7 +173,7 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
     private void onEntityJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel)) return;
         if (context != null) context.onEntityLoad(event.getEntity());
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder != null && event.getEntity() instanceof ItemEntity item
                 && item.getOwner() instanceof ServerPlayer thrower) {
             Vec3 motion = item.getDeltaMovement();
@@ -177,14 +184,14 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
     }
 
     private void onLivingDamage(LivingDamageEvent.Post event) {
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder != null && event.getEntity() instanceof ServerPlayer player && event.getNewDamage() > 0) {
             recorder.action(player.getUUID(), new TimelineAction.Hurt());
         }
     }
 
     private void onLivingDeath(LivingDeathEvent event) {
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder == null || !(event.getEntity() instanceof ServerPlayer player)) return;
         List<Object> drops = new ArrayList<>();
         for (ItemStack stack : player.getInventory()) {
@@ -194,14 +201,14 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
     }
 
     private void onChat(ServerChatEvent event) {
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder != null) {
             recorder.action(event.getPlayer().getUUID(), new TimelineAction.Chat(event.getRawText()));
         }
     }
 
     private void onItemPickup(ItemEntityPickupEvent.Post event) {
-        Recorder<ServerPlayer, ArmorStand> recorder = recorder();
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder == null || !(event.getPlayer() instanceof ServerPlayer player)) return;
         ItemStack original = event.getOriginalStack();
         int picked = original.getCount() - event.getCurrentStack().getCount();

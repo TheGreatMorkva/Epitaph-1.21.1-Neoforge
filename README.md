@@ -21,9 +21,11 @@ The port does not depend on individual content mods. It records Minecraft-level 
 
 There is no honest way to promise compatibility with literally every mod: blocks that keep important state outside their block state, `Container`, or item-handler capability need their own adapter. Fluid/energy capabilities and arbitrary machine internals are not currently snapshotted.
 
-## Known 1.21.1 difference
+## Echo entity on 1.21.1
 
-Minecraft 1.21.1 does not have the `Mannequin` entity used by the newer upstream branch. This port currently uses a full-size, invisible-baseplate `ArmorStand` as the echo body. It replays position, rotation, equipment, basic body poses, item actions, block changes, chat, and optional voice, but it does not reproduce the player's actual skin or the full player animation set. This is the main remaining visual/behavioral gap versus the newer upstream version.
+Minecraft 1.21.1 predates the newer `Mannequin` entity. The echo implementation therefore uses a NeoForge `FakePlayer` (a `ServerPlayer`) instead of an `ArmorStand`. This provides a player profile/skin, player equipment slots, player-sized hitbox, and native player pose handling. Echoes are inserted through the server-level player insertion path and their profile information is sent to clients before entity tracking begins.
+
+This implementation still needs an in-game multiplayer validation pass. In particular, verify client-side player-info/skin handling, tab-list visibility, dimension changes, and cleanup on server shutdown. Fake players are not ordinary connected players, so compatibility with mods that assume every `ServerPlayer` has a real network connection or a PlayerList entry cannot be guaranteed.
 
 ## Provenance
 

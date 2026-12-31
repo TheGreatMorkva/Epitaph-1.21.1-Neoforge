@@ -1,6 +1,5 @@
 package net.paulem.epitaph.neoforge.loop;
 
-import net.minecraft.core.Rotations;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.MutableComponent;
@@ -13,12 +12,12 @@ import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Pose;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.Container;
@@ -34,7 +33,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.properties.Property;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
@@ -59,8 +57,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
-public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand> {
+public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ServerPlayer> {
     private static final EquipmentSlot[] SLOTS = {
             EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND, EquipmentSlot.HEAD,
             EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
@@ -75,11 +74,19 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
     private static final byte POOF_EVENT = 60;
 
     private final Map<UUID, Integer> swingAge = new HashMap<>();
-    private final Set<ArmorStand> echoes = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<ServerPlayer> echoes = Collections.newSetFromMap(new IdentityHashMap<>());
     private final List<Entity> leftovers = new ArrayList<>();
 
     public NeoForgeLoopContext(MinecraftServer server) {
         this.server = server;
+    }
+
+    /** Send active echo profiles to a player who joined after the echoes spawned. */
+    public void syncEchoesTo(ServerPlayer viewer) {
+        for (ServerPlayer echo : echoes) {
+            viewer.connection.send(net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
+                    .createPlayerInitializing(List.of(echo)));
+        }
     }
 
     @Override
@@ -157,32 +164,50 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
     }
 
     @Override
-    public ArmorStand spawnEcho(Timeline timeline, Frame frame) {
+    public ServerPlayer spawnEcho(Timeline timeline, Frame frame) {
         ServerLevel level = level(frame.world());
-        ArmorStand stand = new ArmorStand(level, frame.x(), frame.y(), frame.z());
-        stand.setNoGravity(true);
-        stand.setInvulnerable(true);
-        stand.setSilent(true);
-        stand.setShowArms(true);
-        stand.setNoBasePlate(true);
-        stand.setCustomNameVisible(false);
-        stand.setYRot(frame.yaw());
-        stand.setXRot(frame.pitch());
-        stand.addTag(ECHO_TAG);
-        echoes.add(stand);
-        level.addFreshEntity(stand);
-        return stand;
+        // 1.21.1 has no Mannequin entity. A NeoForge FakePlayer gives us the
+        // real player model, skin/profile, equipment slots and player poses.
+        GameProfile source = (GameProfile) timeline.profile();
+        UUID echoId = UUID.nameUUIDFromBytes((timeline.owner() + ":epitaph:" + timeline.loop())
+                .getBytes(StandardCharsets.UTF_8));
+        GameProfile echoProfile = new GameProfile(echoId, source.getName());
+        source.getProperties().asMap().forEach((key, values) -> values.forEach(value -> echoProfile.getProperties().put(key, value)));
+        ServerPlayer echo = FakePlayerFactory.get(level, echoProfile);
+        var clientInfo = echo.clientInformation();
+        echo.updateOptions(new net.minecraft.server.level.ClientInformation(
+                clientInfo.language(), clientInfo.viewDistance(), clientInfo.chatVisibility(),
+                clientInfo.chatColors(), clientInfo.modelCustomisation(), clientInfo.mainHand(),
+                clientInfo.textFilteringEnabled(), false));
+        echo.setNoGravity(true);
+        echo.setInvulnerable(true);
+        echo.setSilent(true);
+        echo.setCustomNameVisible(false);
+        echo.setYRot(frame.yaw());
+        echo.setXRot(frame.pitch());
+        echo.setYHeadRot(frame.headYaw());
+        echo.setYBodyRot(frame.yaw());
+        echo.addTag(ECHO_TAG);
+        echoes.add(echo);
+
+        // Player entities use the player-specific insertion path. The info
+        // packet must arrive first so clients can resolve the skin profile.
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+            viewer.connection.send(net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(echo)));
+        }
+        level.addNewPlayer(echo);
+        return echo;
     }
 
     @Override
-    public boolean isAlive(ArmorStand echo) {
+    public boolean isAlive(ServerPlayer echo) {
         return !echo.isRemoved();
     }
 
     /** Frozen chunk copy: discard next tick */
     public void onEntityLoad(Entity entity) {
-        if (entity instanceof ArmorStand mannequin && !echoes.contains(mannequin) && NeoForgeCompat.hasTag(mannequin, ECHO_TAG)) {
-            leftovers.add(mannequin);
+        if (entity instanceof ServerPlayer echo && !echoes.contains(echo) && NeoForgeCompat.hasTag(echo, ECHO_TAG)) {
+            leftovers.add(echo);
         }
     }
 
@@ -194,7 +219,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
     }
 
     @Override
-    public void applyFrame(ArmorStand echo, Frame frame) {
+    public void applyFrame(ServerPlayer echo, Frame frame) {
         ServerLevel target = level(frame.world());
         if (echo.level() != target) {
             echo.teleportTo(target, frame.x(), frame.y(), frame.z(), java.util.Set.of(), frame.yaw(), frame.pitch());
@@ -210,24 +235,6 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
             case SLEEPING -> Pose.SLEEPING;
             case STANDING -> Pose.STANDING;
         });
-        Rotations neutral = new Rotations(0f, 0f, 0f);
-        Rotations body = switch (frame.pose()) {
-            case CROUCHING -> new Rotations(20f, 0f, 0f);
-            case SWIMMING, FALL_FLYING, SLEEPING -> new Rotations(90f, 0f, 0f);
-            case STANDING -> neutral;
-        };
-        Rotations legs = switch (frame.pose()) {
-            case CROUCHING -> new Rotations(-20f, 0f, 0f);
-            case SWIMMING, FALL_FLYING, SLEEPING -> new Rotations(90f, 0f, 0f);
-            case STANDING -> neutral;
-        };
-        echo.setHeadPose(new Rotations(frame.pitch(), 0f, 0f));
-        echo.setBodyPose(body);
-        echo.setLeftArmPose(neutral);
-        echo.setRightArmPose(neutral);
-        echo.setLeftLegPose(legs);
-        echo.setRightLegPose(legs);
-
         Equipment equipment = frame.equipment();
         if (equipment != null) {
             for (int i = 0; i < SLOTS.length; i++) {
@@ -237,7 +244,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
     }
 
     @Override
-    public List<Object> perform(ArmorStand echo, Timeline timeline, TimelineAction action) {
+    public List<Object> perform(ServerPlayer echo, Timeline timeline, TimelineAction action) {
         ServerLevel level = echo == null ? null : (ServerLevel) echo.level();
         List<Object> dropped = new ArrayList<>();
 
@@ -308,18 +315,18 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
         return renamed;
     }
 
-    private static void hurt(ServerLevel level, ArmorStand echo) {
+    private static void hurt(ServerLevel level, ServerPlayer echo) {
         level.getChunkSource().sendToTrackingPlayers(echo, new ClientboundHurtAnimationPacket(echo));
         level.playSound(null, echo.getX(), echo.getY(), echo.getZ(), SoundEvents.PLAYER_HURT, SoundSource.PLAYERS, 1f, 1f);
     }
 
     @Override
-    public void die(ArmorStand echo) {
+    public void die(ServerPlayer echo) {
         ((ServerLevel) echo.level()).broadcastEntityEvent(echo, DEATH_EVENT);
     }
 
     @Override
-    public void vanish(ArmorStand echo) {
+    public void vanish(ServerPlayer echo) {
         if (!echo.isRemoved()) {
             ((ServerLevel) echo.level()).broadcastEntityEvent(echo, POOF_EVENT);
         }
@@ -327,18 +334,21 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
     }
 
     @Override
-    public void despawn(ArmorStand echo) {
+    public void despawn(ServerPlayer echo) {
         echoes.remove(echo);
+        for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
+            viewer.connection.send(new net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket(List.of(echo.getUUID())));
+        }
         echo.discard();
     }
 
     @Override
-    public Object entityOf(ArmorStand echo) {
+    public Object entityOf(ServerPlayer echo) {
         return echo;
     }
 
     @Override
-    public List<Object> itemsInReach(ArmorStand echo, double margin) {
+    public List<Object> itemsInReach(ServerPlayer echo, double margin) {
         AABB reach = echo.getBoundingBox().inflate(1.0 + margin, 0.5 + margin, 1.0 + margin);
         return new ArrayList<>(echo.level().getEntitiesOfClass(ItemEntity.class, reach, item -> !item.isRemoved()));
     }
@@ -364,7 +374,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ArmorStand
     }
 
     @Override
-    public void take(ArmorStand echo, Object item, int amount) {
+    public void take(ServerPlayer echo, Object item, int amount) {
         ItemEntity entity = (ItemEntity) item;
         if (entity.level() == echo.level()) {
             echo.swing(net.minecraft.world.InteractionHand.MAIN_HAND, true);
