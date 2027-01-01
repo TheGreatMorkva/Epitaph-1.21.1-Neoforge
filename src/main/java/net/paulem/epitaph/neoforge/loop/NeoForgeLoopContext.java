@@ -12,7 +12,7 @@ import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
@@ -173,7 +173,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ServerPlay
                 .getBytes(StandardCharsets.UTF_8));
         GameProfile echoProfile = new GameProfile(echoId, source.getName());
         source.getProperties().asMap().forEach((key, values) -> values.forEach(value -> echoProfile.getProperties().put(key, value)));
-        ServerPlayer echo = FakePlayerFactory.get(level, echoProfile);
+        ServerPlayer echo = new FakePlayer(level, echoProfile);
         var clientInfo = echo.clientInformation();
         echo.updateOptions(new net.minecraft.server.level.ClientInformation(
                 clientInfo.language(), clientInfo.viewDistance(), clientInfo.chatVisibility(),
@@ -224,7 +224,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ServerPlay
         if (echo.level() != target) {
             echo.teleportTo(target, frame.x(), frame.y(), frame.z(), java.util.Set.of(), frame.yaw(), frame.pitch());
         } else {
-            echo.snapTo(frame.x(), frame.y(), frame.z(), frame.yaw(), frame.pitch());
+            echo.moveTo(frame.x(), frame.y(), frame.z(), frame.yaw(), frame.pitch());
         }
         echo.setYHeadRot(frame.headYaw());
         echo.setYBodyRot(frame.yaw());
@@ -316,7 +316,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ServerPlay
     }
 
     private static void hurt(ServerLevel level, ServerPlayer echo) {
-        level.getChunkSource().sendToTrackingPlayers(echo, new ClientboundHurtAnimationPacket(echo));
+        level.getChunkSource().broadcast(echo, new ClientboundHurtAnimationPacket(echo));
         level.playSound(null, echo.getX(), echo.getY(), echo.getZ(), SoundEvents.PLAYER_HURT, SoundSource.PLAYERS, 1f, 1f);
     }
 
@@ -516,7 +516,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ServerPlay
     public String encodeProfile(Object profile) {
         GameProfile gameProfile = (GameProfile) profile;
         return new SkinProfile(gameProfile.getId(), gameProfile.getName(), gameProfile.getProperties().values().stream()
-                .map(property -> new SkinProfile.Property(property.getName(), property.getValue(), property.getSignature()))
+                .map(property -> new SkinProfile.Property(property.name(), property.value(), property.signature()))
                 .toList()).toJson();
     }
 
@@ -525,7 +525,7 @@ public class NeoForgeLoopContext implements LoopContext<ServerPlayer, ServerPlay
         SkinProfile saved = SkinProfile.fromJson(encoded);
         GameProfile profile = new GameProfile(saved.id(), saved.name());
         for (SkinProfile.Property property : saved.properties()) {
-            profile.getProperties().put(property.name(), new Property(property.name(), property.value(), property.signature()));
+            profile.getProperties().put(property.name(), new com.mojang.authlib.properties.Property(property.name(), property.value(), property.signature()));
         }
         return profile;
     }
