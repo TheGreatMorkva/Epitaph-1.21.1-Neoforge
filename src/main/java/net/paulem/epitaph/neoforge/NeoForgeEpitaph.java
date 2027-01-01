@@ -152,138 +152,130 @@ public final class NeoForgeEpitaph implements Epitaph<NeoForgeEpitaph> {
     }
 
     private void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-        if (!(event.getEntity() instanceof ServerPlayer player) || !(event.getLevel() instanceof ServerLevel level)) return;
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(event.getLevel() instanceof ServerLevel level)) return;
+
         Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
         if (recorder == null) return;
-        var watched = new ArrayList<>(NeoForgeLoopContext.fromMc(level, event.getPos()).around());
-        watched.addAll(NeoForgeLoopContext.fromMc(level, event.getPos().relative(event.getFace())).around());
+
+        var watched = new ArrayList<>(
+                NeoForgeLoopContext.fromMc(level, event.getPos()).around()
+        );
+        watched.addAll(
+                NeoForgeLoopContext.fromMc(
+                        level,
+                        event.getPos().relative(event.getFace())
+                ).around()
+        );
+
         recorder.watch(player.getUUID(), watched);
     }
 
-private void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
-    if (!(event.getEntity() instanceof ServerPlayer player)
-            || !(event.getLevel() instanceof ServerLevel level)) return;
+    private void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)
+                || !(event.getLevel() instanceof ServerLevel level)) return;
 
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
-    if (recorder == null) return;
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
+        if (recorder == null) return;
 
-    var watched = new ArrayList<>(
-            NeoForgeLoopContext.fromMc(level, event.getPos()).around()
-    );
-    watched.addAll(
-            NeoForgeLoopContext.fromMc(
-                    level,
-                    event.getPos().relative(event.getFace())
-            ).around()
-    );
-
-    recorder.watch(player.getUUID(), watched);
-}
-
-private void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
-    if (!(event.getEntity() instanceof ServerPlayer player)
-            || !(event.getLevel() instanceof ServerLevel level)) return;
-
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
-    if (recorder == null) return;
-
-    HitResult hit = player.pick(5.0, 0f, true);
-    if (hit instanceof BlockHitResult blockHit) {
-        recorder.watch(
-                player.getUUID(),
-                NeoForgeLoopContext.fromMc(level, blockHit.getBlockPos()).around()
-        );
-    }
-}
-
-private void onEntityJoin(EntityJoinLevelEvent event) {
-    if (!(event.getLevel() instanceof ServerLevel)) return;
-
-    if (context != null) {
-        context.onEntityLoad(event.getEntity());
-    }
-
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
-    if (recorder != null && event.getEntity() instanceof ItemEntity item
-            && item.getOwner() instanceof ServerPlayer thrower) {
-
-        Vec3 motion = item.getDeltaMovement();
-        recorder.action(thrower.getUUID(), new TimelineAction.ItemDrop(
-                item.getItem().copy(),
-                item.getX(),
-                item.getY(),
-                item.getZ(),
-                motion.x,
-                motion.y,
-                motion.z
-        ));
-    }
-}
-
-private void onLivingDamage(LivingDamageEvent.Post event) {
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
-
-    if (recorder != null
-            && event.getEntity() instanceof ServerPlayer player
-            && event.getNewDamage() > 0) {
-        recorder.action(player.getUUID(), new TimelineAction.Hurt());
-    }
-}
-
-private void onLivingDeath(LivingDeathEvent event) {
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
-
-    if (recorder == null
-            || !(event.getEntity() instanceof ServerPlayer player)) return;
-
-    List<Object> drops = new ArrayList<>();
-
-    for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
-        ItemStack stack = player.getInventory().getItem(slot);
-
-        if (!stack.isEmpty()) {
-            drops.add(stack.copy());
+        HitResult hit = player.pick(5.0, 0f, true);
+        if (hit instanceof BlockHitResult blockHit) {
+            recorder.watch(
+                    player.getUUID(),
+                    NeoForgeLoopContext.fromMc(level, blockHit.getBlockPos()).around()
+            );
         }
     }
 
-    recorder.action(player.getUUID(), new TimelineAction.Death(drops));
-}
+    private void onEntityJoin(EntityJoinLevelEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel)) return;
 
-private void onChat(ServerChatEvent event) {
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
+        if (context != null) {
+            context.onEntityLoad(event.getEntity());
+        }
 
-    if (recorder != null) {
-        recorder.action(
-                event.getPlayer().getUUID(),
-                new TimelineAction.Chat(event.getRawText())
-        );
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
+        if (recorder != null && event.getEntity() instanceof ItemEntity item
+                && item.getOwner() instanceof ServerPlayer thrower) {
+
+            Vec3 motion = item.getDeltaMovement();
+            recorder.action(thrower.getUUID(), new TimelineAction.ItemDrop(
+                    item.getItem().copy(),
+                    item.getX(),
+                    item.getY(),
+                    item.getZ(),
+                    motion.x,
+                    motion.y,
+                    motion.z
+            ));
+        }
     }
-}
 
-private void onItemPickup(ItemEntityPickupEvent.Post event) {
-    Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
+    private void onLivingDamage(LivingDamageEvent.Post event) {
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
 
-    if (recorder == null
-            || !(event.getPlayer() instanceof ServerPlayer player)) return;
-
-    ItemStack original = event.getOriginalStack();
-    int picked = original.getCount() - event.getCurrentStack().getCount();
-
-    if (picked > 0) {
-        ItemStack stack = original.copyWithCount(picked);
-        recorder.action(
-                player.getUUID(),
-                new TimelineAction.ItemPickup(stack, picked)
-        );
+        if (recorder != null
+                && event.getEntity() instanceof ServerPlayer player
+                && event.getNewDamage() > 0) {
+            recorder.action(player.getUUID(), new TimelineAction.Hurt());
+        }
     }
-}
 
-@Override
-public NeoForgeEpitaph get() {
-    return this;
-}
+    private void onLivingDeath(LivingDeathEvent event) {
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
 
-@Override
-public LoggerWrapper logger() {
-    return loggerWrapper;
+        if (recorder == null
+                || !(event.getEntity() instanceof ServerPlayer player)) return;
+
+        List<Object> drops = new ArrayList<>();
+
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+
+            if (!stack.isEmpty()) {
+                drops.add(stack.copy());
+            }
+        }
+
+        recorder.action(player.getUUID(), new TimelineAction.Death(drops));
+    }
+
+    private void onChat(ServerChatEvent event) {
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
+
+        if (recorder != null) {
+            recorder.action(
+                    event.getPlayer().getUUID(),
+                    new TimelineAction.Chat(event.getRawText())
+            );
+        }
+    }
+
+    private void onItemPickup(ItemEntityPickupEvent.Post event) {
+        Recorder<ServerPlayer, ServerPlayer> recorder = recorder();
+
+        if (recorder == null
+                || !(event.getPlayer() instanceof ServerPlayer player)) return;
+
+        ItemStack original = event.getOriginalStack();
+        int picked = original.getCount() - event.getCurrentStack().getCount();
+
+        if (picked > 0) {
+            ItemStack stack = original.copyWithCount(picked);
+            recorder.action(
+                    player.getUUID(),
+                    new TimelineAction.ItemPickup(stack, picked)
+            );
+        }
+    }
+
+    @Override
+    public NeoForgeEpitaph get() {
+        return this;
+    }
+
+    @Override
+    public LoggerWrapper logger() {
+        return loggerWrapper;
+    }
 }
